@@ -65,6 +65,19 @@ def test_stat_box_br_lines_become_separate_system_clauses():
     )
 
 
+def test_a_whole_chapter_in_one_p_with_a_box_inside_is_prose_not_one_box():
+    # cultivation-system-elder-edition #547: the author put the whole chapter in
+    # one <p> with <br><br> between paragraphs and a `[Rank: ...]` screen in the
+    # middle. The box hint on the whole element made it one robot-voiced block.
+    paras = [f"Paragraph {i} of plain prose, said by the narrator." for i in range(6)]
+    html = ("<div><p>" + "<br><br>".join(
+        paras[:3] + ["[Heavenly Steps]<br>[Type: Movement Art]<br>[Rank: peak-Heaven]"]
+        + paras[3:]) + "</p></div>")
+    blocks = blocks_from_container(BeautifulSoup(html, "lxml").div)
+    assert [b.kind for b in blocks] == ["paragraph"] * 3 + ["system"] + ["paragraph"] * 3
+    assert "Rank: peak-Heaven" in blocks[3].text
+
+
 def test_stat_box_lines_are_system_not_chat_and_headers_are_titled():
     # revolver-chronicles #12: every `[Label: value ->]` line was read by its own
     # chat voice, a trailing arrow became "to", and `<<ATTRIBUTES>>` reached the

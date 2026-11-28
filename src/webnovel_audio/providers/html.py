@@ -244,6 +244,11 @@ def _split_br_paragraphs(raw: str, spans: list[tuple[int, int]]) -> list[tuple[s
     return out
 
 
+def _looks_boxed(flat: str) -> bool:
+    return bool(_SYSTEM_HINT_RE.search(flat) or _HEADER_RE.match(flat)
+                or (flat.startswith("[") and flat.endswith("]")))
+
+
 def blocks_from_container(content: Tag) -> list[Block]:
     blocks: list[Block] = []
     children = [c for c in content.find_all(recursive=False) if isinstance(c, Tag)]
@@ -268,11 +273,14 @@ def blocks_from_container(content: Tag) -> list[Block]:
             continue
 
         raw, spans = text_with_italics(el)
-        whole = collapse_inline_ws(raw)
-        boxed = (name in _SYSTEM_TAGS or _SYSTEM_HINT_RE.search(whole)
-                 or (whole.startswith("[") and whole.endswith("]")))
-        # a stat box keeps its blank lines (one system block); prose is split into paragraphs
-        for raw, spans in ([(raw, spans)] if boxed else _split_br_paragraphs(raw, spans)):
+        pieces = _split_br_paragraphs(raw, spans)
+        # a stat box keeps its blank lines (one system block); prose is split into
+        # paragraphs. Judged per piece: a whole chapter in one `<p>` with a stat
+        # box somewhere inside is prose with a box in it, not one long box.
+        n_boxed = sum(_looks_boxed(collapse_inline_ws(p)) for p, _ in pieces)
+        boxed = name in _SYSTEM_TAGS or (
+            _looks_boxed(collapse_inline_ws(raw)) and 2 * n_boxed >= len(pieces))
+        for raw, spans in ([(raw, spans)] if boxed else pieces):
             if not raw.strip():
                 continue
 
