@@ -495,20 +495,28 @@ yuu,,yoo,
 coup de grâce,,koo duh grahss,French; espeak says GRAYS
 coup de grace,,koo duh grahss,French; espeak says GRAYS
 macabre,,muh-kahb,silent -re; espeak says muh-KAH-bruh
-content,ADJ,contentt,"satisfied: kun-TENT (the extra t makes espeak stress the end); the noun stays KON-tent"
-content to,,contentt to,satisfied (kun-TENT); the tagger sometimes calls it a noun
-content with,,contentt with,satisfied (kun-TENT); the tagger sometimes calls it a noun
-was content,,was contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-were content,,were contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-felt content,,felt contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-feel content,,feel contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-seemed content,,seemed contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-be content,,be contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-so content,,so contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-very content,,very contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-quite content,,quite contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-just content,,just contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
-perfectly content,,perfectly contentt,satisfied (kun-TENT); the tagger sometimes calls it a noun
+content,,contentt,"satisfied, kun-TENT, everywhere: the tagger often calls the feeling a noun, and the feeling is ~90% of uses. The noun KON-tent is pinned by the phrases below; contents stays KON-tents"
+the content,,the kahntent,the noun, KON-tent
+its content,,its kahntent,the noun, KON-tent
+of content,,of kahntent,the noun, KON-tent
+lewd content,,lewd kahntent,the noun, KON-tent
+NSFW content,,NSFW kahntent,the noun, KON-tent
+adult content,,adult kahntent,the noun, KON-tent
+salt content,,salt kahntent,the noun, KON-tent
+clay content,,clay kahntent,the noun, KON-tent
+snark content,,snark kahntent,the noun, KON-tent
+malicious content,,malicious kahntent,the noun, KON-tent
+exciting content,,exciting kahntent,the noun, KON-tent
+emotional content,,emotional kahntent,the noun, KON-tent
+matter content,,matter kahntent,the noun, KON-tent
+entire content,,entire kahntent,the noun, KON-tent
+new content,,new kahntent,the noun, KON-tent
+game content,,game kahntent,the noun, KON-tent
+some content,,some kahntent,the noun, KON-tent
+varied in content,,varied in kahntent,the noun, KON-tent
+content creator,,kahntent creator,the noun, KON-tent
+content creators,,kahntent creators,the noun, KON-tent
+metal-content,,metal-kahntent,the noun, KON-tent
 demerit,,dih-mair-it,espeak stresses the first syllable
 demerits,,dih-mair-its,
 reveille,,rev-uh-lee,military bugle call; espeak says rih-VAY
@@ -630,3 +638,32 @@ tear gas,,teer gas,crying sense; bare tear defaults to ripping
 tear-gas,,teer gas,crying sense
 tear-gassed,,teer-gassed,crying sense
 tear-gassing,,teer-gassing,crying sense
+teared,,teered,crying sense: ripping's past is tore
+somber,,sombre,g2p drops the b
+somberly,,sombrely,g2p drops the b
+somberness,,sombreness,g2p drops the b
+deescalate,,de-escalate,unhyphenated: g2p runs it together as DEES-kuh-late
+de escalate,,de-escalate,spaced: g2p reads de as duh
+deescalates,,de-escalates,unhyphenated: g2p runs it together as DEES-kuh-late
+de escalates,,de-escalates,spaced: g2p reads de as duh
+deescalated,,de-escalated,unhyphenated: g2p runs it together as DEES-kuh-late
+de escalated,,de-escalated,spaced: g2p reads de as duh
+deescalating,,de-escalating,unhyphenated: g2p runs it together as DEES-kuh-late
+de escalating,,de-escalating,spaced: g2p reads de as duh
+deescalation,,de-escalation,unhyphenated: g2p runs it together as DEES-kuh-late
+de escalation,,de-escalation,spaced: g2p reads de as duh
+deescalations,,de-escalations,unhyphenated: g2p runs it together as DEES-kuh-late
+de escalations,,de-escalations,spaced: g2p reads de as duh
+intial,,initial,misspelling
+intially,,initially,misspelling
+complacant,,complacent,misspelling
+complacantly,,complacently,misspelling
+th',,the,"dialect elision; spelled out as letters otherwise. the real word keeps it unstressed (tha/thuh come out stressed, th as in thin)"
+t',,to,dialect elision; read as the letter T otherwise
+o',,a,"dialect 'of': a cup o' ale -> a cup a ale (unstressed), not 'oh'"
+wi',,with,dialect elision; read 'why' otherwise
+ol',,ole,dialect 'old'; read 'ahl' otherwise
+Midas,,mydus,"MY-dus, as in King Midas; g2p says MEE-duz"
+bougie,,bouzhie,slang for bourgeois; was BOWJEE
+ensign,,ensn,"rank is EN-sin, was EN-syne"
+ensigns,,ensns,plural of ensign
