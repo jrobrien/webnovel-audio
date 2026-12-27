@@ -80,8 +80,11 @@ class Rule:
         # elision apostrophe at either end ("th'", "'em"): token lookup trims
         # edge punctuation, so "th'" could only ever be found as "th" -- and a
         # bare "t" rule would also catch the T of "T-shirt".
+        # A dotted abbreviation ("B.E.E.S.") too: the trimmed token loses its
+        # last dot, and that dot has to be replaced along with the letters.
         s = self.surface.strip(" -")
-        return bool(re.search(r"[\s-]", s)) or s[:1] in "'’" or s[-1:] in "'’"
+        return bool(re.search(r"[\s-]", s)) or s[:1] in "'’" or s[-1:] in "'’" \
+            or bool(_DOTTED.match(s))
 
     @property
     def specificity(self) -> int:
@@ -129,6 +132,7 @@ def match_case(original: str, respell: str) -> str:
 #: while "his qi." two lines later was read correctly. Only the *edges* are
 #: trimmed: "qi-dense" is already split into three tokens by the tagger and
 #: must stay that way, and an internal apostrophe is part of the word.
+_DOTTED = re.compile(r"^(?:[^\W\d_]\.){2,}[^\W\d_]?$")
 _EDGE_PUNCT = re.compile(r"^\W+|\W+$", re.UNICODE)
 
 

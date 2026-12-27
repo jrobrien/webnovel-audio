@@ -28,6 +28,9 @@ _ABBREV = r"(?:Mr|Mrs|Ms|Dr|Lt|Sgt|Sr|Jr|St|vs|etc|Gen|Capt|Col|Cmdr|Adm|Prof)"
 _TERMINATORS = ".!?…"
 _TRAILERS = ".!?…\"')]"
 _ABBREV_GUARD_RE = re.compile(rf"\b{_ABBREV}\.")
+# Inside a dotted abbreviation ("B.E.E.S.", "U.S.A.") no period ends a sentence;
+# the last one still may.
+_DOTTED_GUARD_RE = re.compile(r"\b(?:[A-Za-z]\.){2,}(?:[A-Za-z]\b)?")
 _ABBREV_MARK = "\uf8ff"  # equal-length placeholder for a masked abbreviation period
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z'\-]+")
@@ -67,6 +70,8 @@ def split_with_offsets(s: str) -> list[tuple[str, int, int]]:
     stay aligned with any italic spans computed on the same string.
     """
     protected = _ABBREV_GUARD_RE.sub(lambda m: m.group(0)[:-1] + _ABBREV_MARK, s)
+    protected = _DOTTED_GUARD_RE.sub(
+        lambda m: m.group(0)[:-1].replace(".", _ABBREV_MARK) + m.group(0)[-1], protected)
     out: list[tuple[str, int, int]] = []
     n = len(protected)
     start = 0

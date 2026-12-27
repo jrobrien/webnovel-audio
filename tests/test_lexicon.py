@@ -335,3 +335,19 @@ def test_edge_apostrophe_surfaces_are_verbatim_phrases(nlp):
             == "The first to finish, a cup a ale. Get them.")
     for s in ("I don't want a T-shirt at five o'clock, O'Brien.", "the bath' rug"):
         assert lex.apply(s, nlp) == s
+
+
+def test_dotted_abbreviations_are_verbatim_and_take_their_last_dot_with_them():
+    lex = Lexicon([Rule(surface="B.E.E.S.", respell="bees"),
+                   Rule(surface="B.E.E.S", respell="bees")])
+    assert lex.apply("the B.E.E.S. are here") == "the Bees are here"
+    assert lex.apply("my B.E.E.S.. If") == "my Bees. If"
+    assert lex.apply("a swarm of B.E.E.S zipped") == "a swarm of Bees zipped"
+
+
+def test_a_dotted_abbreviation_is_not_split_into_letters():
+    from webnovel_audio.segment import split_sentences
+
+    assert split_sentences("I need B.E.E.S., he said.") == ["I need B.E.E.S., he said."]
+    assert split_sentences("A swarm of B.E.E.S zipped by.") == ["A swarm of B.E.E.S zipped by."]
+    assert split_sentences("Some B.E.E.S. Then more.") == ["Some B.E.E.S.", "Then more."]
