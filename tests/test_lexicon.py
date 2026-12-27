@@ -323,3 +323,15 @@ def test_hyphenated_surface_matches_verbatim_not_by_token():
     assert lex.apply("Tolerate the Lead-Out just fine.") == "Tolerate the Led-out just fine."
     assert lex.apply("a lead-lined box") == "a led-lined box"
     assert lex.apply("lead outside") == "lead outside"
+
+
+def test_edge_apostrophe_surfaces_are_verbatim_phrases(nlp):
+    # Dialect elisions: token lookup trims edge punctuation, so "th'" must be
+    # matched verbatim -- and only where the apostrophe really ends the word.
+    lex = Lexicon([Rule.parse("th'", respell="the"), Rule.parse("t'", respell="to"),
+                   Rule.parse("o'", respell="a"), Rule.parse("'em", respell="them")])
+    assert all(r.is_phrase for r in lex.rules)
+    assert (lex.apply("Th' first t' finish, a cup o' ale. Get 'em.", nlp)
+            == "The first to finish, a cup a ale. Get them.")
+    for s in ("I don't want a T-shirt at five o'clock, O'Brien.", "the bath' rug"):
+        assert lex.apply(s, nlp) == s

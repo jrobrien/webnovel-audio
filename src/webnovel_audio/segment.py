@@ -135,7 +135,8 @@ def _assign_chat_voice(user: str, cfg, assigned: dict[str, str]) -> str:
     if pinned:
         assigned[user] = pinned
         return pinned
-    pool = cfg.chat.voices or [cfg.voices.dialogue_default]
+    pool = [v for v in cfg.chat.voices if v not in cfg.cast.avoid_voices] \
+        or [cfg.voices.dialogue_default]
     pick = pool[int(hashlib.sha1(user.encode()).hexdigest(), 16) % len(pool)]
     used = set(assigned.values())
     if pick in used and len(used) < len(pool):

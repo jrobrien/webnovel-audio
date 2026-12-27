@@ -196,6 +196,7 @@ class SyncResult:
     errors: int = 0
     skipped: int = 0            # dry run: would have run
     elsewhere: int = 0          # left to (or already done by) another run
+    needs_browser: int = 0      # no page, and only the browser can fetch it
 
 
 MAX_SEED_CAST_ENTRIES = 15
@@ -381,8 +382,9 @@ def pin_defaults_text(cfg: Config, slug: str, lead: str = "male", title: str = "
     ]
     if cast.narrator:
         lines.append(f'narrator = "{cast.narrator}"')
-    if cfg.chat.voices:
-        pool = ", ".join(f'"{x}"' for x in cfg.chat.voices)
+    chat_pool = [x for x in cfg.chat.voices if x not in cfg.cast.avoid_voices]
+    if chat_pool:
+        pool = ", ".join(f'"{x}"' for x in chat_pool)
         lines += ["", "[chat]", f"voices = [{pool}]"]
     lines += ["", "[feed]",
               "# join this many consecutive chapters into one podcast episode (short",
@@ -760,6 +762,7 @@ def write_feeds(cfg: Config, key: str | None = None, out_dir: str | None = None,
                 os.path.join(bdir, bundle.LAYOUT["covers"], "cover.jpg")) or \
                 os.path.exists(os.path.join(bdir, "cover.jpg"))
             xml = build_feed(s, db.chapters(s["id"]), base or "http://localhost:8080",
+                             number_titles=_series_cfg(cfg, dslug, bdir).feed.number_titles,
                              volumes=db.volume_map(s["id"]),
                              self_url=f"{base}/feed/{dslug}.xml" if base else "",
                              cover_local=cover_local,
@@ -787,6 +790,47 @@ def write_feeds(cfg: Config, key: str | None = None, out_dir: str | None = None,
 def _raw_path(bdir: str, prov, c) -> str:
     return os.path.join(bdir, bundle.LAYOUT["raw"],
                         f"{safe_slug(c['source_id'], 'chapter')}{prov.raw_ext}")
+
+
+def compact_range(numbers) -> str:
+    """[12, 40, 41, 42, 43, 44] -> "12,40-44" (what `--range` accepts)."""
+    nums = sorted(set(numbers))
+    out, i = [], 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        out.append(str(nums[i]) if i == j else f"{nums[i]}-{nums[j]}")
+        i = j + 1
+    return ",".join(out)
+
+
+_VERB = {"fetched": "fetch", "parsed": "parse", "rendered": "render"}
+
+
+def held_page(bdir: str, prov, c) -> str | None:
+    """The chapter's saved page, if there is one: where the DB says, or where a
+    fetch would put it (a page filed while the DB never heard)."""
+    if c["raw_path"] and os.path.exists(c["raw_path"]):
+        return c["raw_path"]
+    p = _raw_path(bdir, prov, c)
+    return p if os.path.exists(p) else None
+
+
+def needs_browser(cfg: Config, db: DB, s, stage: str, spans) -> list:
+    """The chapters of an explicit selection that only the browser can bring:
+    none unless the series is read through the browser. `fetch` re-reads every
+    page it is given (as it does over HTTP); `parse`/`render` need only the
+    pages not held. A `skipped` chapter is never sent for: opening the browser
+    for a hiatus notice inside a select-all is not what was asked."""
+    prov = providers.get(s["provider"])
+    if not prov.browser_only or not spans:
+        return []
+    rows = [c for c in db.select(s["id"], spans) if c["status"] != "skipped"]
+    if stage == "fetched":
+        return list(rows)
+    bdir = bundle.bundle_dir(cfg, s)
+    return [c for c in rows if held_page(bdir, prov, c) is None]
 
 
 def _out_stem(bdir: str, c) -> str:
@@ -899,7 +943,8 @@ def ingest_raw(cfg: Config, db: DB, raw: str, *, force: bool = False) -> dict:
                                                "(run `series refresh`)"}
     bdir = bundle.bundle_dir(cfg, s)
     target = _raw_path(bdir, prov, c)
-    tag = {"series": s["slug"], "number": c["ord"] + 1, "kind": "chapter"}
+    tag = {"series": s["slug"], "number": c["ord"] + 1, "kind": "chapter",
+           "title": c["title"], "was": c["status"]}
     if os.path.exists(target) and not force:
         if c["status"] == "new":            # the page is cached but the database never heard
             db.mark_stage(c["id"], "fetched", raw_path=target)
@@ -987,6 +1032,8 @@ def _opus_tags(scfg, series_row, c, vol_info=None, rendered_at=None,
             tags = json.loads(series_row["tags"]) or []
         except (ValueError, TypeError):
             tags = []
+    from .feed import numbered_title
+
     vol = vol_info or {}
     out = {
         # volume-relative track when the chapter is in a volume, else global
@@ -1005,6 +1052,9 @@ def _opus_tags(scfg, series_row, c, vol_info=None, rendered_at=None,
         "VOLUME": vol.get("title", ""),
         "VOLUME_INDEX": str(vol["index"]) if vol.get("index") else "",
     }
+    if c["title"]:
+        # the feed's title, so a player reading the file shows the same
+        out["title"] = numbered_title(c["title"], c["ord"] + 1, mode=scfg.feed.number_titles)
     if vol.get("title"):
         out["album"] = f'{series_row["title"]} — {vol["title"]}'
     return {k: v for k, v in out.items() if v}
@@ -1207,6 +1257,18 @@ def run_stage(cfg: Config, stage: str, key: str | None = None, *,
         _emit({"event": "chapter", "slug": slug, "number": num, "title": c["title"],
                "result": "skipped", "stage": stage, "reason": why})
 
+    browser_wanted: dict[str, list[int]] = {}
+
+    def needs_browser_(c, slug, num):
+        # not the chapter's fault: its state is left as it was
+        unclaim(c["id"])
+        res.needs_browser += 1
+        browser_wanted.setdefault(slug, []).append(num)
+        log("    needs the browser: not fetched")
+        _emit({"event": "chapter", "slug": slug, "number": num, "title": c["title"],
+               "result": "needs-browser", "stage": stage, "was": c["status"],
+               "status": c["status"]})
+
     def settle(item):
         d, slug, num, t0 = item
         try:
@@ -1322,9 +1384,15 @@ def run_stage(cfg: Config, stage: str, key: str | None = None, *,
                 except pools.PoolBusy:
                     unclaim(c["id"])
                     raise                          # --no-wait: stop the run, not just this chapter
+                except providers.BrowserOnly:
+                    needs_browser_(c, slug, num)
                 except Exception as exc:  # noqa: BLE001 - keep the batch going
                     finish_err(c, slug, num, exc)
         drain()
+        for slug, nums in browser_wanted.items():
+            log(f"{slug}: {len(nums)} chapter(s) need the browser: "
+                f"`webnovel-audio {_VERB[stage]} --target {slug} --range "
+                f"{compact_range(nums)}` opens it")
         if not dry_run:
             from . import episodes
             for row in filter(None, (db.series_by_id(k) for k in touched)):

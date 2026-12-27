@@ -25,7 +25,7 @@ fifth of its playback length.
 git clone <this repo> ~/Projects/webnovel-audio      # or copy it there
 cd ~/Projects/webnovel-audio
 
-uv sync --extra kokoro           # .venv, deps, the Kokoro engine, and the
+uv sync           # .venv, deps, the Kokoro engine, and the
                                  # POS tagger + en_core_web_sm (render needs it)
 uv run webnovel-audio models fetch   # ~400 MB, once, into ~/.cache/webnovel-audio
 ```
@@ -284,8 +284,11 @@ Scope and limit work like `sync`'s: with no scope, every **enabled** series, in 
 order, and a paused series is left entirely alone (its chapter list too); a named
 series is worked on even if it is paused. `--limit` is chapters per series (default:
 everything outstanding). In the UI, **Sync…** has a "fetch through the browser" option
-(on by default when a Royal Road series is in scope), and a series' right-click menu has
-**Fetch in browser…**. **Add series…** opens the page in the browser and takes the chapter
+(on by default when a Royal Road series is in scope). A chapter's right-click **Fetch**,
+**Parse** and **Render** open the browser for the selected chapters that have no saved
+page, so they work the same for every site; **Re-render series…** on the series menu
+renders every rendered chapter again (those whose audio recipe is unchanged are skipped).
+Ctrl-A selects every chapter in the list. **Add series…** opens the page in the browser and takes the chapter
 list from it on the first pass, so mark chapters skipped (or use "start from") for
 anything you do not want fetched.
 
@@ -322,7 +325,7 @@ Personal use only — respect authors who sell their own audiobooks.
 ## 11. Update / uninstall
 
 ```sh
-git pull && uv sync --extra kokoro     # update
+git pull && uv sync     # update
 ```
 
 Uninstall = delete the repo directory plus the four `~/.{cache,config,local}`

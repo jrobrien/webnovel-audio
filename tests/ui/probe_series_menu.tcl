@@ -22,6 +22,13 @@ proc run_json {args} {
     if {[lrange $args 0 1] eq {series forget}} {
         return [json::parse {{"ok": true, "slug": "probe", "freed_bytes": 2900000000}}]
     }
+    if {[lrange $args 0 1] eq {state show} && "rr" in $args} {
+        return [json::parse {{"slug": "rr", "title": "RR Series", "chapters": [
+            {"number": 1, "title": "One", "status": "rendered"},
+            {"number": 2, "title": "Two", "status": "rendered"},
+            {"number": 3, "title": "Three", "status": "new"},
+            {"number": 5, "title": "Five", "status": "rendered"}]}}]
+    }
     if {[lindex $args 0] eq "sync"} {
         return [json::parse {{"chapters": 3, "human": "4m"}}]
     }
@@ -86,6 +93,26 @@ proc report {} {
         update
         puts $::LOG "del_after_yes [winfo exists .del]"
         puts $::LOG "forget_call [lindex [lsearch -inline -all -glob $::CALLS {series forget*--yes*}] end]"
+        # Re-render series…: every rendered chapter, behind a confirmation
+        set ::ASKED ""
+        rename tk_messageBox real_tk_messageBox
+        proc tk_messageBox {args} { set ::ASKED $args ; return $::ANSWER }
+        set ::ANSWER no ; set ::RUNCMDS {}
+        rerender_series rr
+        puts $::LOG "rr_no [llength $::RUNCMDS]"
+        set ::ANSWER yes
+        rerender_series rr
+        puts $::LOG "rr_run [lindex $::RUNCMDS end]"
+        puts $::LOG "rr_asked [string map {\n |} [dict get $::ASKED -message]]"
+        rename tk_messageBox {} ; rename real_tk_messageBox tk_messageBox
+
+        # Ctrl-A in the chapter list selects every row
+        .bl.tv delete [.bl.tv children {}]
+        foreach n {1 2 3 4} { .bl.tv insert {} end -id ch$n -values [list $n "" "c$n" new "" ""] }
+        .bl.tv selection set ch2 ; focus -force .bl.tv ; update
+        event generate .bl.tv <Control-a>
+        update
+        puts $::LOG "ctrl_a [lsort [.bl.tv selection]]"
         puts $::LOG DONE
     } e]} { puts $::LOG "ERROR: $e\n$::errorInfo" }
     close $::LOG

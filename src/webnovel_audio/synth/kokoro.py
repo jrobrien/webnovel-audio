@@ -110,7 +110,7 @@ def check_available(cache_dir: str = DEFAULT_CACHE) -> None:
     import importlib.util
 
     if importlib.util.find_spec("kokoro_onnx") is None:
-        raise DependencyMissing("kokoro-onnx is not installed.  ->  uv sync --extra kokoro")
+        raise DependencyMissing("kokoro-onnx is not installed.  ->  uv sync")
     model, voices = model_paths(cache_dir)
     if not (os.path.exists(model) and os.path.exists(voices)):
         raise DependencyMissing("Kokoro model files missing.  ->  webnovel-audio models fetch")
@@ -132,7 +132,7 @@ class KokoroSynth:
             from kokoro_onnx import Kokoro
         except ModuleNotFoundError as exc:  # pragma: no cover
             raise DependencyMissing(
-                "kokoro-onnx is not installed.  ->  uv sync --extra kokoro"
+                "kokoro-onnx is not installed.  ->  uv sync"
             ) from exc
 
         model, voices = model_paths(cache_dir)

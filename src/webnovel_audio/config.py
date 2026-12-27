@@ -73,6 +73,9 @@ class Cast:
     voices: dict = field(default_factory=dict)   # character name -> Kokoro voice id
     seed_chapters: int = 5           # `series add` samples this many chapters to seed
                                       # a per-series [cast.voices] starter; 0 disables it
+    # voices never picked automatically: not for suggested cast, not for chat
+    # handles. A voice named explicitly anywhere is still used.
+    avoid_voices: list = field(default_factory=list)
 
 
 @dataclass
@@ -157,6 +160,10 @@ class Feed:
     # the last, not-yet-full episode is held back until its newest chapter is
     # this old (a finished series, or one on hiatus, still gets its tail)
     partial_after_days: int = 7
+    # a library number before each episode title ("039 · Viola"): "auto" only
+    # when the title carries no number of its own, "always", or "never". Keeps
+    # untitled runs placeable, and title sort in order.
+    number_titles: str = "auto"
 
 
 @dataclass

@@ -43,6 +43,7 @@ protagonist = "Mara"               # POV char; catches untagged first-person lin
 # narrator  = "am_michael"         # optional: override [voices].narrator
 # default   = "am_adam"            # optional: override [voices].dialogue_default
 seed_chapters = 5                  # chapters `check`/`cast update` sample when given no range
+avoid_voices = ["af_nicole", "am_santa"]     # never picked automatically (suggested cast, chat handles)
 
 [cast.voices]
 Mara = "af_heart"
@@ -166,6 +167,7 @@ bitrate = "64k"                                         # AAC bitrate for `webno
 [feed]
 chapters_per_episode = 1                                # >1 joins that many chapters per feed episode
 partial_after_days = 7                                  # hold a short last episode until it is this old
+number_titles = "auto"                                  # "039 · Title" when the title has no number; always | never
 
 [metadata]
 artist = "webnovel-audio (Kokoro)"

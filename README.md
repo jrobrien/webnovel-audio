@@ -44,7 +44,7 @@ Setup, deployment, automation, troubleshooting: [`SETUP.md`](SETUP.md).
 
 ```sh
 git clone <this-repo> ~/Projects/webnovel-audio && cd ~/Projects/webnovel-audio
-uv sync --extra kokoro                 # venv + deps (incl. POS tagger) + Kokoro TTS
+uv sync                 # venv + deps (incl. POS tagger) + Kokoro TTS
 uv run webnovel-audio models fetch     # ~400 MB, once
 cp config.example.toml config.toml
 ```
@@ -296,7 +296,7 @@ first.
 
 | command | what |
 |---|---|
-| `fetch --target T [--range R] [--limit N]` | download chapter source into the raw cache |
+| `fetch --target T [--range R] [--limit N]` | download chapter source into the raw cache. For a series read through the browser (Royal Road), `fetch`, `parse` and `render` with `--range` open the browser for the selected chapters that have no saved page (`fetch` re-reads every selected page) and go on through the same grab loop, so one command does the selection whichever way its pages arrive |
 | `parse --target T [--range R]` | raw → blocks → readable `.md`. `--explain` dumps the parse |
 | `check --target T [--range R]` | cast / heteronyms / unknown names report. **Never writes** |
 | `compounds [--scope S] [--range R] [--top N] [--all]` | closed compounds the TTS may mispronounce, across the whole library (or one series / range): words not in a dictionary that split into two common words, phonemized whole and as halves, flagged where they differ or where two sounds fuse at the join (`night`+`shade` → "ch"). **Never writes**; fix with `lex add` |
@@ -375,7 +375,8 @@ first.
 feed episode; sync does this after rendering),
 `book --scope S [--range R] [-o FILE]`, `retag [--scope S]` (refresh Opus tags
 with no re-encode), `schema` (the command surface as JSON), `models fetch|path`,
-`grab`, `ingest`, `ui`.
+`grab [--scope S] [--range R] [--upto fetched|parsed|rendered]` (fetch through
+the browser extension; `--range` needs `--scope`), `ingest`, `ui`.
 
 **Running the server as a service** (a systemd *user* unit, `webnovel-audio.service`):
 
@@ -820,6 +821,15 @@ head (`[Scan complete…]`) stay `system` — the in-fiction AI.
   `partial_after_days` (7). Rendering, fixes and `--range` stay per chapter. Opus-in-Ogg works in AntennaPod /
   Podcast Addict / gPodder; Apple Podcasts and Overcast don't — use `book` for
   a `.m4b`.
+- Episode order: each item's `pubDate` is the chapter's publish date, pulled
+  back where needed so dates strictly increase in chapter order (a second
+  apart when the source gives several chapters one time, or out of order), so
+  a player sorting by date plays chapters in order.
+- `[feed] number_titles` (base default `"auto"`): put the library number in
+  front of an episode title that has no number of its own
+  (`039 · Viola Windtänzer`, `039–043 · …` for a joined episode); `"always"`
+  numbers every title, `"never"` none. The Opus `title` tag follows it, so
+  after changing it run `retag --scope S`.
 
 The server and a running render share one SQLite state DB. Reads never wait
 (WAL); a position save waits at most two seconds for the renderer's write lock,

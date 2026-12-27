@@ -255,7 +255,7 @@ def suggest_voices(counts: dict, gender: dict, cfg) -> dict:
     is visibly unfinished, still shows up in the file to edit, and falls through
     to `[cast] default` until you fill it in. Used by `cast update`.
     """
-    used = set(v for v in cfg.cast.voices.values() if v)
+    used = set(v for v in cfg.cast.voices.values() if v) | set(cfg.cast.avoid_voices)
     m = (v for v in MALE_VOICE_POOL if v not in used)
     f = (v for v in FEMALE_VOICE_POOL if v not in used)
     out: dict[str, str] = {}

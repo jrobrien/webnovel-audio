@@ -147,6 +147,7 @@ def test_ui_handles_every_event_shape(tmp_path):
     assert "waiting for synth (held by render x #3, pid 42, since 14:02)" in log, log
     assert "got synth after 12.5s" in log, log
     assert "#9 skipped — done by another run" in log, log
+    assert "#10 needs the browser" in log and "#10 ERROR" not in log, log
 
 
 @needs_display
@@ -559,6 +560,13 @@ def test_series_menu_sync_and_delete(tmp_path):
     assert "Sync…" in val("sctx") and "Delete series…" in val("sctx")
     # the editor panes make "Edit cast"/"Edit lexicon" redundant; the source page is one click
     assert "Open source page" in val("sctx")
+    # one fetch action: the chapter menu's Fetch/Render go through the browser
+    # when they must, so there is no separate "Fetch in browser…"
+    assert "Fetch in browser…" not in val("sctx") and "Re-render series…" in val("sctx")
+    assert val("rr_no") == "0"
+    assert val("rr_run") == "render --target rr --range 1-2,5"
+    assert "3 rendered chapter(s) of RR Series" in val("rr_asked")
+    assert val("ctrl_a") == "ch1 ch2 ch3 ch4"
     assert "Edit cast" not in val("sctx") and "Edit lexicon" not in val("sctx")
     assert val("opened") == "https://www.royalroad.com/fiction/1/probe"
     assert val("opened_without_url") == "0"

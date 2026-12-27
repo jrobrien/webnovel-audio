@@ -443,7 +443,10 @@ class _Handler(BaseHTTPRequestHandler):
         cover_local = os.path.exists(bundle.artifact(
             bundle.bundle_dir(self.cfg, s), "covers", "cover.jpg"))
         from . import episodes
+        bdir = bundle.bundle_dir(self.cfg, s)
+        from .sync import _series_cfg
         xml = build_feed(s, db.chapters(s["id"]), base,
+                         number_titles=_series_cfg(self.cfg, dslug, bdir).feed.number_titles,
                          volumes=db.volume_map(s["id"]),
                          self_url=f"{base}/feed/{dslug}.xml", cover_local=cover_local,
                          episodes=episodes.for_feed(self.cfg, db, s))

@@ -147,9 +147,14 @@ _ROMAN_BODY = r"[IVX]{1,6}"
 # A numeral after a label: "Class II", "Mark IV", "Model III-D", "level V".
 # "II" and up take the label in any case; a bare "I" is also the pronoun, so it needs
 # a capitalised label ("Class I", not "the class I joined") and may not be a contraction.
+# Also the structural labels of a book: "Epilogue II", "Part III", "Book IV".
+_ROMAN_LABELS = ("Mark", "Model", "Class", "Level", "Chapter", "Epilogue", "Prologue",
+                 "Interlude", "Part", "Book", "Volume", "Act", "Arc")
 _LABEL_ROMAN_RE = re.compile(
-    rf"\b((?:[Mm]ark|[Mm]odel|[Cc]lass|[Ll]evel|[Cc]hapter)\s+)({_ROMAN_BODY})(?:-(?=[A-Z]\b)|(?![\w'’]))")
-_LABEL_CAP_RE = re.compile(r"(?:Mark|Model|Class|Level|Chapter)\s+\Z")
+    r"\b((?:" + "|".join(f"[{w[0]}{w[0].lower()}]{w[1:]}|{w.upper()}" for w in _ROMAN_LABELS)
+    + rf")\s+)({_ROMAN_BODY})(?:-(?=[A-Z]\b)|(?![\w'’]))")
+_LABEL_CAP_RE = re.compile(
+    r"(?:" + "|".join(f"{w}|{w.upper()}" for w in _ROMAN_LABELS) + r")\s+\Z")
 # A numeral standing alone in parentheses, as chapter titles part-number: "(VII)".
 _PAREN_ROMAN_RE = re.compile(rf"\(({_ROMAN_BODY})\)")
 

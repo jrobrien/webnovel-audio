@@ -78,17 +78,7 @@ def open_db(cfg: Config) -> DB:
 
 # --- small helpers -----------------------------------------------------------
 
-def compact_range(numbers) -> str:
-    """[12, 40, 41, 42, 43, 44] -> "12,40-44" (what `--range` accepts)."""
-    nums = sorted(set(numbers))
-    out, i = [], 0
-    while i < len(nums):
-        j = i
-        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
-            j += 1
-        out.append(str(nums[i]) if i == j else f"{nums[i]}-{nums[j]}")
-        i = j + 1
-    return ",".join(out)
+compact_range = sync.compact_range
 
 
 def _front_matter(path: str) -> dict:

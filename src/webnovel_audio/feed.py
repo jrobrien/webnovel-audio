@@ -93,6 +93,27 @@ def _credits(series) -> tuple[str, str]:
     return "\n".join(plain), (f"<p>{'<br/>'.join(html)}</p>" if html else "")
 
 
+NUMBER_TITLES = ("auto", "always", "never")
+_HAS_NUMBER_RE = re.compile(r"\d")
+
+
+def numbered_title(title: str, lo: int, hi: int | None = None,
+                   mode: str = "auto") -> str:
+    """`title` with the library number in front ("039 · Viola Windtänzer", or
+    "039–043 · ..." for a joined episode), zero-padded so a title sort is the
+    chapter order. "auto" leaves a title that already has a number ("B1 -
+    Chapter 34: ...") alone; "never" always does."""
+    title = title or ""
+    if mode == "never" or (mode != "always" and _HAS_NUMBER_RE.search(title)):
+        return title
+    if mode not in NUMBER_TITLES:
+        raise SystemExit(f"[feed] number_titles: one of {', '.join(NUMBER_TITLES)}, "
+                         f"not {mode!r}")
+    w = max(3, len(str(hi or lo)))
+    num = f"{lo:0{w}d}" + (f"–{hi:0{w}d}" if hi is not None and hi != lo else "")
+    return f"{num} · {title}" if title else num
+
+
 def _show_notes(series, c, vol, num, dur):
     """(plain, html) per-episode notes.
 
@@ -176,9 +197,9 @@ def _episode_notes(series, ep, vol, dur):
 
 def build_feed(series, chapters, base_url: str, *, self_url: str = "",
                cover_local: bool = False, volumes: dict | None = None,
-               episodes: list | None = None) -> str:
+               episodes: list | None = None, number_titles: str = "never") -> str:
     """`episodes` (from `episodes.for_feed`): list those instead of one item per
-    chapter."""
+    chapter. `number_titles`: `[feed] number_titles` (see `numbered_title`)."""
     volumes = volumes or {}
     base_url = base_url.rstrip("/")
     slug = series["slug"] or "series"
@@ -201,7 +222,9 @@ def build_feed(series, chapters, base_url: str, *, self_url: str = "",
             plain, html = _episode_notes(series, ep, vol, dur)
             fname = os.path.basename(ep.path)
             entries.append({
-                "title": ep.title, "path": ep.path, "dur": dur, "vol": vol,
+                "title": numbered_title(ep.title, ep.first["ord"] + 1,
+                                        ep.last["ord"] + 1, number_titles),
+                "path": ep.path, "dur": dur, "vol": vol,
                 "url": f"{base_url}/audio/{slug}/episodes/{fname}",
                 # the member count is in the id: a short tail episode that later
                 # fills up is a different file, and must read as a new episode
@@ -221,7 +244,9 @@ def build_feed(series, chapters, base_url: str, *, self_url: str = "",
             num = c["ord"] + 1
             plain, html = _show_notes(series, c, vol, num, dur)
             entries.append({
-                "title": c["title"] or f"Chapter {num}", "path": c["audio_path"],
+                "title": (numbered_title(c["title"], num, mode=number_titles)
+                          if c["title"] else f"Chapter {num}"),
+                "path": c["audio_path"],
                 "dur": dur, "vol": vol, "url": f"{base_url}/audio/{slug}/{fname}",
                 "guid": f"{guid}-{c['source_id']}", "published_at": c["published_at"],
                 # Volume-relative episode number when we have one: the feed used to
@@ -233,11 +258,14 @@ def build_feed(series, chapters, base_url: str, *, self_url: str = "",
     # Podcast apps (AntennaPod) only apply "new episode" actions to an item whose
     # pubDate is >= the feed's newest existing one, so a re-dated or inserted
     # non-chapter (cover/volume separator) would silence every chapter after it.
-    # Cap each date at the earliest date of any later item: non-decreasing in order.
+    # Cap each date at the earliest date of any later item, a second earlier:
+    # strictly increasing in chapter order, so a tie (several releases at once,
+    # or a re-dated chapter pulling its neighbours back) never leaves the order
+    # to the player.
     ceiling = None
     for e in entries:                                     # newest first
         dt = _parse_iso(e["published_at"]) or now
-        ceiling = dt if ceiling is None else min(ceiling, dt)
+        ceiling = dt if ceiling is None else min(ceiling - _dt.timedelta(seconds=1), dt)
         e["pubdate"] = email.utils.format_datetime(ceiling)
 
     items = []

@@ -65,6 +65,9 @@ webnovel-audio render --target S --range 1-10 [--force] [--dry-run] [-o out.opus
 
 webnovel-audio ingest [--dir D] [--force]                   # file pages saved from a browser (SETUP.md)
 webnovel-audio grab [--scope S] [--limit N] [--ahead K]       # Royal Road: fetch via the browser extension + render each (SETUP.md)
+webnovel-audio grab --scope S --range R [--upto fetched|parsed|rendered]  # just those chapters
+# fetch/parse/render --target S --range R on a Royal Road series opens the browser
+# itself for selected chapters with no page; it never marks them `error`
 webnovel-audio sync [--scope S] [--limit N] [--estimate] [-y]   # refresh + render outstanding
 webnovel-audio progress [--scope S] [--watch]
 

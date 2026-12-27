@@ -68,6 +68,33 @@ def test_pubdates_never_decrease_in_chapter_order(tmp_path):
     assert dates == sorted(dates, reverse=True)
     assert dates[-1].year == 2021                           # cover page pulled back
     assert max(dates).day == 2                              # real dates kept where valid
+    assert len(set(dates)) == len(dates)                    # no ties: order is never the app's guess
+
+
+def test_same_time_releases_get_strictly_increasing_dates(tmp_path):
+    # trinity-of-magic #48-#50: #50 dated before #49 pulled both back to one time
+    chapters = [_chapter(tmp_path, i) for i in range(3)]
+    for c in chapters:
+        c["published_at"] = "2023-01-23T17:15:00Z"
+    root = ET.fromstring(build_feed(_series(), chapters, "http://h"))
+    from email.utils import parsedate_to_datetime
+    dates = [parsedate_to_datetime(i.findtext("pubDate"))
+             for i in root.findall("./channel/item")]       # newest first
+    assert [d.second for d in dates] == [0, 59, 58]
+
+
+def test_titles_without_a_number_get_the_library_number(tmp_path):
+    from webnovel_audio.feed import numbered_title
+
+    chapters = [_chapter(tmp_path, i) for i in range(3)]
+    chapters[1]["title"] = "Viola Windtänzer"
+    titles = lambda mode: [i.findtext("title") for i in ET.fromstring(  # noqa: E731
+        build_feed(_series(), chapters, "http://h", number_titles=mode)).findall("./channel/item")]
+    assert titles("auto") == ["Chapter 3", "002 · Viola Windtänzer", "Chapter 1"]
+    assert titles("always") == ["003 · Chapter 3", "002 · Viola Windtänzer", "001 · Chapter 1"]
+    assert titles("never") == ["Chapter 3", "Viola Windtänzer", "Chapter 1"]
+    assert numbered_title("A – B", 39, 43) == "039–043 · A – B"
+    assert numbered_title("x", 1200) == "1200 · x"
 
 
 def test_ffmeta_chapters_are_cumulative():

@@ -215,3 +215,19 @@ def test_robot_chain_keeps_length_and_level():
     y = apply_chain(x, sr, Config().dsp["machine"])
     assert y.shape == x.shape and np.isfinite(y).all()
     assert 0.3 < np.sqrt(np.mean(y * y)) / np.sqrt(np.mean(x * x)) < 1.5
+
+
+def test_avoided_voices_are_never_picked_automatically():
+    from webnovel_audio.config import Config
+    from webnovel_audio.dialogue import FEMALE_VOICE_POOL, suggest_voices
+    from webnovel_audio.segment import _assign_chat_voice
+    cfg = Config()
+    cfg.cast.avoid_voices = ["af_nicole"]
+    names = {f"W{i}": 100 - i for i in range(len(FEMALE_VOICE_POOL))}
+    got = suggest_voices(names, {n: "f" for n in names}, cfg)
+    assert "af_nicole" not in got.values()
+    cfg.chat.voices = ["af_nicole", "am_eric"]
+    assert {_assign_chat_voice(f"user{i}", cfg, {}) for i in range(20)} == {"am_eric"}
+    # named explicitly, it is still honoured
+    cfg.cast.voices = {"Jemma": "af_nicole"}
+    assert suggest_voices({"Jemma": 5}, {"Jemma": "f"}, cfg)["Jemma"] == "af_nicole"

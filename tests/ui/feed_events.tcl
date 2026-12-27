@@ -20,6 +20,7 @@ after 900 {
     feed "locked"         {{"event":"locked","path":"/tmp/sync.lock"}}
     feed "locked (pool)"  {{"event":"locked","pool":"synth","holder":{"pid":42,"command":"grab","what":"render x #3","since":"2026-11-25T14:02:00"},"path":"/tmp/locks/synth.lock"}}
     feed "chapter skipped" {{"event":"chapter","slug":"x","number":9,"title":"Ch 9","result":"skipped","stage":"rendered","reason":"done by another run"}}
+    feed "chapter needs the browser" {{"event":"chapter","slug":"x","number":10,"title":"Ch 10","result":"needs-browser","stage":"fetched","was":"new","status":"new"}}
     set ::STATUS "rendered #10 — Ch 10"
     feed "waiting"        {{"event":"waiting","pool":"synth","holder":{"pid":42,"command":"grab","what":"render x #3","since":"2026-11-25T14:02:00"},"what":"render x #10"}}
     if {![string match "waiting for synth (held by render x #3, pid 42, since 14:02)" $::STATUS]} { puts $::LOG "FAIL waiting status: $::STATUS" ; incr ::FAIL }

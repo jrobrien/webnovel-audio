@@ -194,6 +194,24 @@ def _stage_cmd(stage: str):
         dry = getattr(args, "dry_run", False)
         verb = {"fetched": "fetch", "parsed": "parse", "rendered": "render"}[stage]
         what = f"{verb} {args.target}" + (f" {args.range}" if getattr(args, "range", "") else "")
+        if spans and not dry:
+            # a browser series' chapters with no page: only the browser brings
+            # them, so the whole selection goes through the grab loop
+            db = sync._db(cfg)
+            try:
+                s = db.get_series(args.target)
+                need = sync.needs_browser(cfg, db, s, stage, spans) if s else []
+            finally:
+                db.close()
+            if need:
+                msg = f"{len(need)} chapter(s) need the browser: opening it"
+                if want_json:
+                    print(_json.dumps({"event": "grab", "message": msg}), flush=True)
+                else:
+                    print(msg, flush=True)
+                return _run_grab(cfg, s["slug"], spans=spans, upto=stage,
+                                 limit=getattr(args, "limit", None), wait=wait,
+                                 want_json=want_json)
         try:
             # the library shared for the whole command; synth and net-* are
             # taken per chapter inside run_stage
@@ -212,6 +230,7 @@ def _stage_cmd(stage: str):
         if not want_json:
             verb = {"fetched": "fetched", "parsed": "parsed", "rendered": "rendered"}[stage]
             print(f"\n{verb}: {res.rendered}, {res.errors} error(s)"
+                  + (f", {res.needs_browser} need the browser" if res.needs_browser else "")
                   + (f", {res.skipped} would-run" if res.skipped else "")
                   + (f", {res.elsewhere} left to another run" if res.elsewhere else ""))
         return 1 if res.errors else 0
@@ -484,7 +503,7 @@ def _phonemes(text: str) -> str:
         try:
             from kokoro_onnx.tokenizer import Tokenizer
         except ModuleNotFoundError:
-            raise SystemExit("`pron` needs the TTS engine:  uv sync --extra kokoro")
+            raise SystemExit("`pron` needs the TTS engine:  uv sync")
         # espeak exits the process rather than raising when it cannot reach
         # its data, so this has to refuse first or not at all.
         from .espeak import require_usable
@@ -1180,7 +1199,7 @@ def _run(cmd: list[str], check: bool = True) -> int:
 def _pip(argv: list[str], check: bool = True) -> int:
     """Install into the running interpreter's environment, uv first.
 
-    `uv pip` is how this project is set up (`uv sync --extra kokoro`), but a
+    `uv pip` is how this project is set up (`uv sync`), but a
     plain venv must work too, so fall back to pip.
     """
     import shutil
@@ -2359,22 +2378,35 @@ def _cmd_grab(args) -> int:
     at a time: `sync` for a site that will not talk to us. Scope works like
     `sync`'s. Holds the library pool (shared) and the browser pool throughout;
     each chapter's render queues for `synth` like any other job's."""
-    import json as _json
-    import signal
     import sys
-
-    from . import pools, sync
-    from .grab import GrabLoop, open_in_browser
 
     cfg = Config.load(args.config)
     want_json = getattr(args, "json", False)
+    spans = _parse_range(getattr(args, "range", ""))
     checked = _series_or_all(cfg, args.scope, want_json)
     if isinstance(checked, int):
         return checked
+    if spans and not checked:
+        return _fail("usage", "--range needs --scope: a range is per series",
+                     json_mode=want_json)
     try:
         sys.stdout.reconfigure(line_buffering=True)
     except (AttributeError, ValueError):
         pass
+    return _run_grab(cfg, checked, spans=spans, upto=args.upto, limit=args.limit,
+                     ahead=args.ahead, timeout=args.timeout, no_open=args.no_open,
+                     wait=not getattr(args, "no_wait", False), want_json=want_json)
+
+
+def _run_grab(cfg, scope, *, spans=None, upto="rendered", limit=None, ahead=0,
+              timeout=300.0, no_open=False, wait=True, want_json=False) -> int:
+    """The grab loop under its pools: `grab` itself, and `fetch`/`parse`/`render`
+    over chapters of a browser series that have no page yet."""
+    import json as _json
+    import signal
+
+    from . import pools, sync
+    from .grab import GrabLoop, open_in_browser
 
     def emit(d):
         if want_json:
@@ -2385,22 +2417,22 @@ def _cmd_grab(args) -> int:
             print(f"waiting for {d['pool']} ({pools.describe(d.get('holder'))})", flush=True)
 
     def open_it(url):
-        if args.no_open:
+        if no_open:
             print(f"open this in the browser with the extension:\n  {url}", flush=True)
         else:
             open_in_browser(url)
 
-    wait = not getattr(args, "no_wait", False)
-    what = f"grab {checked or '@all'}"
+    what = f"grab {scope or '@all'}" + (" " + ",".join(
+        f"{lo or ''}-{hi or ''}" if lo != hi else str(lo) for lo, hi in spans) if spans else "")
     try:
         # lock order: library -> browser (whole run) -> synth (per chapter)
         with sync.sync_lock(cfg, shared=True, wait=wait, what=what, emit=emit), \
                 pools.hold(cfg, "browser", wait=wait, what=what, emit=emit):
-            if not wait:
+            if not wait and upto == "rendered":
                 pools.check_free(cfg, "synth")
             try:
-                loop = GrabLoop(cfg, checked, args.limit, ahead=args.ahead,
-                                idle_timeout=args.timeout, emit=emit, wait=wait)
+                loop = GrabLoop(cfg, scope, limit, ahead=ahead, idle_timeout=timeout,
+                                emit=emit, wait=wait, spans=spans, upto=upto)
             except SystemExit as exc:
                 return _fail("grab", str(exc), json_mode=want_json)
             signal.signal(signal.SIGTERM, lambda *_: loop.finish("stopped"))
@@ -3155,6 +3187,13 @@ def _build_parser():
     gr = sub.add_parser("grab", help="fetch, ingest and render through the browser "
                                       "(sync, for a site read in a browser)")
     _series_pos(gr, required=False, what="fetch")
+    gr.add_argument("--range", default="", metavar="SPEC",
+                    help="only these chapters of the --scope series, whatever their "
+                         "state (N | N-M | N- | -M | 1-3,7); pages already held skip "
+                         "the browser")
+    gr.add_argument("--upto", choices=("fetched", "parsed", "rendered"),
+                    default="rendered",
+                    help="the stage each chapter is taken to (default: %(default)s)")
     gr.add_argument("--limit", type=int, metavar="N",
                     help="max chapters per series this run (default: everything outstanding)")
     gr.add_argument("--ahead", type=int, default=0, metavar="K",

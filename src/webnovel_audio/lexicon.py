@@ -76,8 +76,12 @@ class Rule:
     @property
     def is_phrase(self) -> bool:
         # A hyphen inside counts like a space: the tagger splits "Lead-Out" into
-        # three tokens, so only a verbatim match can ever find it.
-        return bool(re.search(r"[\s-]", self.surface.strip(" -")))
+        # three tokens, so only a verbatim match can ever find it. So does an
+        # elision apostrophe at either end ("th'", "'em"): token lookup trims
+        # edge punctuation, so "th'" could only ever be found as "th" -- and a
+        # bare "t" rule would also catch the T of "T-shirt".
+        s = self.surface.strip(" -")
+        return bool(re.search(r"[\s-]", s)) or s[:1] in "'’" or s[-1:] in "'’"
 
     @property
     def specificity(self) -> int:

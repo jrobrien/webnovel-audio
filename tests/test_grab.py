@@ -644,3 +644,186 @@ def test_the_series_page_grab_opened_is_not_asked_for_again(series):
     finally:
         loop.finish("test over")
         t.join(10)
+
+
+# -- one fetch action: a range and a stop stage -------------------------------
+
+def _drive(b, ids, deadline_s=10.0):
+    """Play the browser to the end: the chapter numbers it was sent to."""
+    asked, deadline = [], time.time() + deadline_s
+    while time.time() < deadline:
+        nxt = b.call("GET", "/next")[1]
+        if nxt["action"] == "done":
+            return asked
+        if nxt["action"] == "fetch" and nxt["kind"] == "chapter":
+            asked.append(nxt["number"])
+            assert b.call("POST", "/page", {"html": _page(ids[nxt["number"] - 1])})[1]["ok"]
+        else:
+            time.sleep(0.05)
+    raise AssertionError(f"never finished (asked {asked})")
+
+
+def _recorder(cfg, done):
+    inner = _fake_render(cfg, delay=0.05)
+
+    def render(series_id, number):
+        done.append(number)
+        return inner(series_id, number)
+    return render
+
+
+def _statuses(cfg):
+    db = DB(cfg.library.state_db)
+    try:
+        return [c["status"] for c in db.chapters(db.get_series("salvage-run")["id"])]
+    finally:
+        db.close()
+
+
+def test_a_range_visits_only_its_pageless_chapters_and_queues_the_held_ones(series):
+    cfg, ids = series
+    db = DB(cfg.library.state_db)
+    sync.ingest_raw(cfg, db, _page(ids[1]))                    # #2's page is held
+    db.close()
+    rendered = []
+    loop = GrabLoop(cfg, "salvage-run", spans=[(1, 3)], emit=lambda d: None,
+                    render=_recorder(cfg, rendered))
+    t = _start(loop)
+    b = Browser(loop)
+    _open_series(b)
+    assert _drive(b, ids) == [1, 3]                            # never #2, never #4
+    t.join(10)
+    assert sorted(rendered) == [1, 2, 3]
+    assert _statuses(cfg)[:4] == ["rendered"] * 3 + ["new"]
+
+
+def test_a_range_takes_error_chapters_with_no_page(series):
+    cfg, ids = series
+    db = DB(cfg.library.state_db)
+    sid = db.get_series("salvage-run")["id"]
+    first = db.chapters(sid)[0]
+    db.mark(first["id"], "error", error="Royal Road", error_stage="fetched")
+    db.close()
+    rendered = []
+    loop = GrabLoop(cfg, "salvage-run", spans=[(1, 1)], emit=lambda d: None,
+                    render=_recorder(cfg, rendered))
+    t = _start(loop)
+    b = Browser(loop)
+    _open_series(b)
+    assert _drive(b, ids) == [1]
+    t.join(10)
+    assert rendered == [1] and _statuses(cfg)[0] == "rendered"
+
+
+def test_upto_fetched_never_renders_and_reads_held_pages_again(series):
+    cfg, ids = series
+    db = DB(cfg.library.state_db)
+    sync.ingest_raw(cfg, db, _page(ids[0]))
+    db.close()
+    rendered, events = [], []
+    loop = GrabLoop(cfg, "salvage-run", spans=[(1, 2)], upto="fetched",
+                    emit=events.append, render=_recorder(cfg, rendered))
+    t = _start(loop)
+    b = Browser(loop)
+    _open_series(b)
+    assert _drive(b, ids) == [1, 2]                            # #1 again: fetch re-reads
+    t.join(10)
+    assert rendered == []
+    assert _statuses(cfg)[:3] == ["fetched", "fetched", "new"]
+    chs = [e for e in events if e.get("event") == "chapter"]
+    assert [(e["number"], e["stage"], e["status"]) for e in chs] == [
+        (1, "fetched", "fetched"), (2, "fetched", "fetched")]
+    assert events[-1] == {"event": "done", "stage": "fetched", "done": 2,
+                          "errors": 0, "skipped": 0}
+
+
+def test_upto_parsed_runs_the_parse_stage_not_the_render(series, monkeypatch):
+    cfg, ids = series
+    calls = []
+
+    def run_stage(cfg_, stage, key, *, lo, hi, **kw):
+        calls.append((stage, key, lo, hi))
+        return sync.SyncResult(rendered=1)
+    monkeypatch.setattr(sync, "run_stage", run_stage)
+    loop = GrabLoop(cfg, "salvage-run", spans=[(2, 2)], upto="parsed", emit=lambda d: None)
+    t = _start(loop)
+    b = Browser(loop)
+    _open_series(b)
+    assert _drive(b, ids) == [2]
+    t.join(10)
+    assert calls == [("parsed", "salvage-run", 2, 2)]
+
+
+def test_a_range_needs_one_series(series):
+    cfg, _ = series
+    with pytest.raises(SystemExit, match="--scope"):
+        GrabLoop(cfg, None, spans=[(1, 2)])
+
+
+def test_a_chapter_the_browser_must_bring_is_not_marked_an_error(series, monkeypatch):
+    cfg, _ = series
+    monkeypatch.setattr(providers.RoyalRoadProvider, "_get",
+                        lambda self, url, ctx: (_ for _ in ()).throw(
+                            providers.BrowserOnly("Royal Road")))
+    events, lines = [], []
+    res = sync.run_stage(cfg, "fetched", "salvage-run", lo=1, hi=2,
+                         emit=events.append, log=lambda *a: lines.append(" ".join(map(str, a))))
+    assert res.errors == 0 and res.needs_browser == 2
+    assert _statuses(cfg)[:2] == ["new", "new"]
+    chs = [e for e in events if e.get("event") == "chapter"]
+    assert [e["result"] for e in chs] == ["needs-browser"] * 2
+    assert any("fetch --target salvage-run --range 1-2" in ln for ln in lines)
+
+
+def _cli_config(cfg, tmp_path):
+    p = tmp_path / "config.toml"
+    p.write_text(f'[library]\nstate_db = "{cfg.library.state_db}"\n'
+                 f'library_dir = "{cfg.library.library_dir}"\n')
+    return str(p)
+
+
+def test_stage_verbs_take_a_browser_series_through_the_grab(series, tmp_path, monkeypatch):
+    from webnovel_audio import cli
+
+    cfg, ids = series
+    conf = _cli_config(cfg, tmp_path)
+    grabs, stages = [], []
+    monkeypatch.setattr(cli, "_run_grab",
+                        lambda cfg_, scope, **kw: grabs.append((scope, kw["spans"], kw["upto"])) or 0)
+    monkeypatch.setattr(sync, "run_stage",
+                        lambda *a, **kw: stages.append(a[1]) or sync.SyncResult())
+
+    assert cli.main(["render", "--config", conf, "--target", "salvage-run",
+                     "--range", "1-2"]) == 0
+    assert grabs == [("salvage-run", [(1, 2)], "rendered")] and stages == []
+
+    db = DB(cfg.library.state_db)                              # every selected page held
+    for i in ids[:2]:
+        sync.ingest_raw(cfg, db, _page(i))
+    db.close()
+    grabs.clear()
+    assert cli.main(["render", "--config", conf, "--target", "salvage-run",
+                     "--range", "1-2"]) == 0
+    assert grabs == [] and stages == ["rendered"]
+    # fetch reads them again, which only the browser can do
+    assert cli.main(["fetch", "--config", conf, "--target", "salvage-run",
+                     "--range", "1-2"]) == 0
+    assert grabs == [("salvage-run", [(1, 2)], "fetched")]
+
+
+def test_grab_range_without_a_scope_is_refused(series, tmp_path):
+    from webnovel_audio import cli
+
+    cfg, _ = series
+    assert cli.main(["grab", "--config", _cli_config(cfg, tmp_path), "--range", "1-2",
+                     "--no-open"]) == 1
+
+
+def test_a_skipped_chapter_in_a_selection_does_not_open_the_browser(series):
+    cfg, _ = series
+    db = DB(cfg.library.state_db)
+    s = db.get_series("salvage-run")
+    db.mark(db.chapters(s["id"])[1]["id"], "skipped")
+    assert [c["ord"] + 1 for c in sync.needs_browser(cfg, db, s, "rendered", [(1, 2)])] == [1]
+    assert [c["ord"] + 1 for c in sync.needs_browser(cfg, db, s, "fetched", [(2, 2)])] == []
+    db.close()

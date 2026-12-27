@@ -83,6 +83,15 @@ Notes on the runner:
   render. `error` chapters are retried by the next run (`db.outstanding`).
 - For a `browser_only` site (Royal Road) `sync` cannot fetch. It renders what the
   browser has already brought and tells the user to run `grab` for the rest.
+- **One fetch action.** `fetch`/`parse`/`render --range R` on a `browser_only`
+  series check the selection first (`sync.needs_browser`): if any chapter needs
+  the browser (no page held; for `fetch`, every selected chapter, since an explicit
+  fetch re-reads its pages), the whole command runs as `grab --scope S --range R
+  --upto <stage>` instead of `run_stage`: same event stream, exit codes and pools.
+  `run_stage` itself never marks a chapter `error` because its provider refused to
+  fetch (`BrowserOnly`): the chapter is left as it was, reported with
+  `result: "needs-browser"`, counted in `SyncResult.needs_browser`, and the log
+  names the command that brings it.
 
 ## 3. Browser fetch (`grab`)
 
@@ -152,6 +161,12 @@ Rules that matter:
 - **Waiting is not stalling.** A render queued for the `synth` pool (another
   job is synthesizing) pauses the `stall_timeout` clock from its `waiting`
   event to its `acquired` event.
+- **A range and a stop stage.** `--range` (one series) replaces "the `new`
+  chapters in order" with "the selection's chapters with no page held, in order,
+  whatever their status" (except `skipped`: mark one `new` to fetch it); those it already holds are queued for the stage when the
+  series page arrives, without a browser visit. `--upto fetched|parsed|rendered`
+  (default `rendered`) is the stage each chapter is taken to. `--upto fetched` with a
+  range re-reads held pages too (`ingest_raw(force=True)`), as `fetch` does over HTTP.
 - **Stopping**: `/stop` from the page, Stop in the UI, or a closed output pipe.
 - **State lives in two places**: the DB (durable) and the grab process (the queue,
   `_queued`, `_inflight`, `_handed`, `_given`: gone when it exits). Since protocol 2

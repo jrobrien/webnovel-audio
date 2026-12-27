@@ -498,6 +498,11 @@ proc refresh_chapters {} {
 proc selected_range {} {
     set nums {}
     foreach id [.bl.tv selection] { lappend nums [.bl.tv set $id n] }
+    return [compact_range $nums]
+}
+
+;# chapter numbers -> "1-3,7,20-25"
+proc compact_range {nums} {
     if {![llength $nums]} { return "" }
     set nums [lsort -integer -unique $nums]
     set spans {} ; set lo [lindex $nums 0] ; set prev $lo
@@ -845,6 +850,8 @@ proc handle_event {ev {raw ""}} {
                 log "    #$n would [json::get $ev stage] — [json::get $ev title]"
             } elseif {$r eq "skipped"} {
                 log "    #$n skipped — [json::get $ev reason]"
+            } elseif {$r eq "needs-browser"} {
+                log "    #$n needs the browser — not fetched, left as it was"
             } elseif {[json::get $ev unchanged] eq "1"} {
                 log "    #$n unchanged — nothing that affects the audio changed, left as it was"
             } else {
@@ -914,6 +921,25 @@ proc do_stage {stage} {
     ;# synchronously and format the report rather than dumping raw JSON.
     if {$stage eq "cast"}   { report_cast  $r ; return }
     run_cmd [list $stage --target $::SERIES --range $r]
+}
+
+;# every rendered chapter of a series again; render skips one whose audio
+;# recipe (script, cast, settings, model) is unchanged, so this costs only
+;# what actually changed
+proc rerender_series {slug} {
+    if {$::RUNNING} { log "a job is running: wait for it, or stop it" ; return }
+    set d [run_json state show --scope $slug]
+    if {$d eq ""} return
+    set nums {}
+    foreach c [dict get $d chapters] {
+        if {[dict get $c status] eq "rendered"} { lappend nums [dict get $c number] }
+    }
+    if {![llength $nums]} { log "$slug: nothing rendered yet" ; return }
+    set msg "Re-render [llength $nums] rendered chapter(s) of [json::get $d title]?\n\n\
+        Chapters whose audio recipe is unchanged are skipped."
+    if {[tk_messageBox -icon question -type yesno -default no \
+            -title "Re-render series" -message $msg] ne "yes"} return
+    run_cmd [list render --target $slug --range [compact_range $nums]]
 }
 
 proc report_cast {range} {
@@ -1874,8 +1900,8 @@ menu .sctx -tearoff 0
 .sctx add command -label "Set priority…" -command dlg_priority
 .sctx add command -label "Rename…" -command dlg_rename
 .sctx add command -label "Open source page" -command open_source
-.sctx add command -label "Fetch in browser…" -command {
-    if {[selected_series] ne ""} { dlg_grab [selected_series] }
+.sctx add command -label "Re-render series…" -command {
+    if {[selected_series] ne ""} { rerender_series [selected_series] }
 }
 .sctx add separator
 .sctx add command -label "Delete series…" -command dlg_delete
@@ -1905,6 +1931,9 @@ grid columnconfigure .bl 0 -weight 1
 bind .bl.tv $::CTXBUT {chapter_ctx %X %Y %x %y}
 bind .bl.tv <Double-1> {play_selected ; break}
 bind .bl.tv <<TreeviewSelect>> {load_md ; load_seg}
+;# every chapter row, for a stage over the whole series
+bind .bl.tv <Control-a> {.bl.tv selection set [.bl.tv children {}] ; break}
+bind .bl.tv <Control-A> {.bl.tv selection set [.bl.tv children {}] ; break}
 
 menu .ctx -tearoff 0
 .ctx add command -label "Play"   -command play_selected

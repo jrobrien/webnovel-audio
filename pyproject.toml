@@ -12,6 +12,10 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "lxml>=5.0",
     "httpx>=0.27",
+    # Narration engine (onnxruntime runs on CPU, using AVX-512/VNNI on Zen 4).
+    # A regular dependency so that a plain `uv sync` or `uv run` can render.
+    "kokoro-onnx>=0.4.0",
+    "onnxruntime>=1.18",
     # The POS tagger, which rendering refuses to run without: the pronunciation
     # rules are keyed on part of speech, and with no tagger espeak decides
     # heteronyms itself and gets them wrong. The `sm` model is the default
@@ -21,15 +25,6 @@ dependencies = [
     # it is named by URL.
     "spacy>=3.8,<3.9",
     "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
-]
-
-[project.optional-dependencies]
-# Baseline narration engine (onnxruntime runs on CPU, using AVX-512/VNNI on
-# Zen 4). Optional so that fetching, parsing and serving work without a TTS
-# runtime; the POS tagger is a regular dependency because rendering needs it.
-kokoro = [
-    "kokoro-onnx>=0.4.0",
-    "onnxruntime>=1.18",
 ]
 
 [project.scripts]

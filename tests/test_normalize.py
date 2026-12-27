@@ -208,6 +208,12 @@ def test_roman_numerals_after_labels_and_in_parens():
     assert n("Mark IV, level II, Chapter IX") == "Mark four, level two, Chapter nine"
     assert n("Mark I-D, Model III-D") == "Mark one D, Model three D"
     assert n("Class I--catalogues") == "Class one — catalogues"
+    # a book's structural labels, in title case or all caps
+    assert n("Epilogue II, Prologue I: The Fall") == "Epilogue two, Prologue one: The Fall"
+    assert n("Part III, Book IV, Volume II, Act V, Arc VI, Interlude IX") == \
+        "Part three, Book four, Volume two, Act five, Arc six, Interlude nine"
+    assert n("EPILOGUE II").endswith("two")
+    assert n("the part I liked, a book I read") == "the part I liked, a book I read"
     # titles: a part number in parentheses, up through the high twenties and beyond
     assert n("Dread and Quiet (VII)") == "Dread and Quiet (seven)"
     assert n("Part (XXVII)") == "Part (twenty-seven)"

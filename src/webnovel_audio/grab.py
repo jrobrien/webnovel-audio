@@ -30,8 +30,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from . import pools, providers, sync
+from . import bundle, pools, providers, sync
 from .config import Config
+from .db import stage_rank
 
 MAX_BODY = 16 * 1024 * 1024        # a chapter page is under 1 MB; this is a ceiling
 
@@ -141,9 +142,22 @@ def extension_page() -> bytes:
 class GrabLoop:
     def __init__(self, cfg: Config, scope: str | None = None, limit: int | None = None, *,
                  ahead: int = 0, idle_timeout: float = 300.0, stall_timeout: float = 1800.0,
-                 emit=None, render=None, wait: bool = True):
+                 emit=None, render=None, wait: bool = True, spans=None,
+                 upto: str = "rendered"):
         self.cfg = cfg
         self.limit = limit if limit and limit > 0 else None
+        #: an explicit chapter selection (one series): those chapters, whatever
+        #: their state. Without one, whatever is outstanding.
+        self.spans = list(spans or [])
+        if self.spans and not scope:
+            raise SystemExit("a chapter range needs one series (--scope)")
+        if upto not in ("fetched", "parsed", "rendered"):
+            raise SystemExit(f"--upto: fetched, parsed or rendered, not {upto!r}")
+        #: the stage each chapter is taken to once its page is here
+        self.upto = upto
+        #: `fetch` over a range reads every page again, held or not, as it does
+        #: over HTTP; `parse`/`render` visit the browser only for missing pages
+        self.refetch = bool(self.spans) and upto == "fetched"
         #: fetched-but-not-yet-rendered chapters allowed when the next is released
         self.ahead = max(0, ahead)
         self.idle_timeout = idle_timeout
@@ -159,7 +173,8 @@ class GrabLoop:
         self._waiting_pool = ""
         self._emit = emit or (lambda _d: None)
         self._render = render or self._render_chapter
-        self._preflight = self._real_preflight if render is None else (lambda: None)
+        self._preflight = (self._real_preflight if render is None and upto == "rendered"
+                           else (lambda: None))
         self._last_progress = time.monotonic()
         self._stalled = False
         self.token = secrets.token_urlsafe(24)
@@ -235,9 +250,26 @@ class GrabLoop:
             self.say(f"the browser extension is {ext_version}; {latest} is bundled: "
                      f"update it at http://127.0.0.1:{self.port}/extension")
 
+    def _in_range(self, number: int) -> bool:
+        return any((lo is None or number >= lo) and (hi is None or number <= hi)
+                   for lo, hi in self.spans)
+
+    def _next_in_range(self, db, cur: dict):
+        """The next chapter of the selection the browser has to bring."""
+        s = db.series_by_id(cur["id"])
+        prov = providers.get(s["provider"])
+        bdir = bundle.bundle_dir(self.cfg, s)
+        for r in db.select(cur["id"], self.spans):
+            if (cur["id"], r["source_id"]) in self._given or r["status"] == "skipped":
+                continue
+            if self.refetch or sync.held_page(bdir, prov, r) is None:
+                return r
+        return None
+
     def _begin_series(self, db, s: dict) -> None:
         chs = db.chapters(s["id"])
-        todo = db.outstanding(s["id"], "rendered", self.limit)
+        todo = (db.select(s["id"], self.spans) if self.spans
+                else db.outstanding(s["id"], self.upto, self.limit))
         self.emit({"event": "series", "slug": s["slug"], "title": s["title"],
                    "pending": len(todo),
                    "counts": {"rendered": sum(c["status"] == "rendered" for c in chs),
@@ -279,10 +311,13 @@ class GrabLoop:
                     if self._inflight > self.ahead:
                         return {"action": "wait", "reason": "rendering",
                                 "say": "Waiting: rendering", "latest": extension_version()}
-                    row = next((r for r in db.con.execute(
-                        "SELECT * FROM chapters WHERE series_id=? AND status='new' "
-                        "ORDER BY ord", (cur["id"],))
-                        if (cur["id"], r["source_id"]) not in self._given), None)
+                    if self.spans:
+                        row = self._next_in_range(db, cur)
+                    else:
+                        row = next((r for r in db.con.execute(
+                            "SELECT * FROM chapters WHERE series_id=? AND status='new' "
+                            "ORDER BY ord", (cur["id"],))
+                            if (cur["id"], r["source_id"]) not in self._given), None)
                     if row is None:
                         self._cur = None             # nothing outstanding: next series
                         continue
@@ -301,26 +336,46 @@ class GrabLoop:
     def take_page(self, html: str) -> dict:
         db = sync._db(self.cfg)
         try:
-            r = sync.ingest_raw(self.cfg, db, html)
+            r = sync.ingest_raw(self.cfg, db, html, force=self.refetch)
             queue_these: list[tuple[int, int]] = []
             ok = r["result"] in ("ingested", "have")
+            processes = self.upto != "fetched"       # anything to do once a page is here?
             if ok and r.get("kind") == "series":
                 s = db.get_series(r["series"])
-                for c in db.chapters(s["id"]):       # work left from an earlier run
-                    # `error` with its page already held is a render or parse that
-                    # failed: tried again, once per run (`_queued`), in case it was
-                    # ephemeral. An error with no page is left alone.
-                    if c["status"] in ("fetched", "parsed") or (
-                            c["status"] == "error" and c["raw_path"]
-                            and os.path.exists(c["raw_path"]) and c["unlocked"]):
-                        queue_these.append((s["id"], c["ord"] + 1))
+                if self.spans and processes:
+                    # the selection's pages already held: straight to the stage
+                    prov = providers.get(s["provider"])
+                    bdir = bundle.bundle_dir(self.cfg, s)
+                    for c in db.select(s["id"], self.spans):
+                        if sync.held_page(bdir, prov, c) is not None:
+                            queue_these.append((s["id"], c["ord"] + 1))
+                elif not self.spans and processes:
+                    want = stage_rank(self.upto)
+                    for c in db.chapters(s["id"]):   # work left from an earlier run
+                        # `error` with its page already held is a render or parse that
+                        # failed: tried again, once per run (`_queued`), in case it was
+                        # ephemeral. An error with no page is left alone.
+                        if (c["status"] in ("fetched", "parsed")
+                                and stage_rank(c["status"]) < want) or (
+                                c["status"] == "error" and c["raw_path"]
+                                and os.path.exists(c["raw_path"]) and c["unlocked"]):
+                            queue_these.append((s["id"], c["ord"] + 1))
                 self._begin_series(db, s)
             elif ok and r.get("kind") == "chapter":
                 s = db.get_series(r["series"])
                 row = db.con.execute(
                     "SELECT status FROM chapters WHERE series_id=? AND ord=?",
                     (s["id"], r["number"] - 1)).fetchone()
-                if row and row["status"] in ("fetched", "parsed"):
+                if not processes:
+                    if r["result"] == "ingested":     # the stage is done: say so
+                        self.emit({"event": "chapter", "slug": r["series"],
+                                   "number": r["number"], "title": r.get("title", ""),
+                                   "result": "ok", "stage": "fetched", "fetched": True,
+                                   "was": r.get("was", ""), "status": "fetched"})
+                elif self.spans:
+                    if self._in_range(r["number"]):
+                        queue_these.append((s["id"], r["number"]))
+                elif row and row["status"] in ("fetched", "parsed"):
                     queue_these.append((s["id"], r["number"]))
         finally:
             db.close()
@@ -373,7 +428,7 @@ class GrabLoop:
             slug = db.series_by_id(series_id)["slug"]
         finally:
             db.close()
-        return sync.run_stage(self.cfg, "rendered", slug, lo=number, hi=number,
+        return sync.run_stage(self.cfg, self.upto, slug, lo=number, hi=number,
                               backend=self.cfg.synth.backend, log=lambda *_: None,
                               wait=self.wait, emit=self._render_emit)
 
@@ -387,7 +442,7 @@ class GrabLoop:
             self._preflight()
         except SystemExit as exc:                  # the environment: no point opening the browser
             self.say(f"cannot render: {exc}")
-            self.emit({"event": "done", "stage": "rendered", "done": 0, "errors": 1, "skipped": 0})
+            self.emit({"event": "done", "stage": self.upto, "done": 0, "errors": 1, "skipped": 0})
             return 1
         if not self._pending:
             self.say("no series to fetch: " + (
@@ -396,11 +451,18 @@ class GrabLoop:
         self._httpd = _server(self)
         self.port = self._httpd.server_address[1]
         threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
-        self.emit({"event": "start", "stage": "rendered", "series": len(self._pending),
-                   "dry_run": False, "range": None})
-        self.say(f"{self.title}: fetching "
-                 + (f"up to {self.limit} chapter(s) each" if self.limit else "everything outstanding")
-                 + " through the browser")
+        self.emit({"event": "start", "stage": self.upto, "series": len(self._pending),
+                   "dry_run": False, "range": self.spans or None})
+        if self.spans:
+            then = {"fetched": "", "parsed": ", then parsing",
+                    "rendered": ", then rendering"}[self.upto]
+            self.say(f"{self.title}: fetching the selected chapters through the "
+                     f"browser{then}")
+        else:
+            self.say(f"{self.title}: fetching "
+                     + (f"up to {self.limit} chapter(s) each" if self.limit
+                        else "everything outstanding")
+                     + " through the browser")
         if self.skipped_other:
             self.say("not read through the browser (use sync): " + ", ".join(self.skipped_other))
         if on_ready:
@@ -432,7 +494,8 @@ class GrabLoop:
             self._httpd.shutdown()
             self._httpd.server_close()
         self.say(f"finished: {self.finished}")
-        self.emit({"event": "done", "stage": "rendered", "done": self.rendered,
+        done = self.ingested if self.upto == "fetched" else self.rendered
+        self.emit({"event": "done", "stage": self.upto, "done": done,
                    "errors": self.errors, "skipped": 0})
         return 1 if self.errors else 0
 
